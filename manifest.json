@@ -2,9 +2,9 @@
     "name" : "WiseLink Auto Ride",
     "appid" : "__UNI__0192300",
     "description" : "",
-    "versionName" : "1.1.5",
+    "versionName" : "1.1.6",
     "package" : "com2.example.myapp",
-    "versionCode" : 20261117,
+    "versionCode" : 20261210,
     "transformPx" : false,
     "locale" : "auto",
     "app-plus" : {
