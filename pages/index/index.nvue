@@ -309,7 +309,7 @@
 
 			/** 延迟发送车辆数据到 WebView */
 			sendDataToWebView() {
-				const currentLang = uni.getStorageSync('language') || 'zhCn'
+				const currentLang = uni.getStorageSync('language') || 'enUs'
 				console.log(currentLang)
 				this.clearDataSendTimer()
 				this.sendDataTimer = setTimeout(() => {

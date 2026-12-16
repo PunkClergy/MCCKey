@@ -92,7 +92,7 @@
 			this.initLogo();
 			this.initQrCode();
 			this.InitDetermineEquipment()
-			this.lang = uni.getStorageSync('language') || 'zhCn'
+			this.lang = uni.getStorageSync('language') || 'enUs'
 			const pageRoute = 'login/index'
 			uni.setNavigationBarTitle({
 				title: titles[pageRoute][this.lang]

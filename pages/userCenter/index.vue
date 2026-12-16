@@ -113,7 +113,7 @@
 		},
 		methods: {
 			langSet() {
-				this.lang = uni.getStorageSync('language') || 'zhCn'
+				this.lang = uni.getStorageSync('language') || 'enUs'
 				const pageRoute = 'userCenter/index'
 				uni.setNavigationBarTitle({
 					title: titles[pageRoute][this.lang]

@@ -106,13 +106,13 @@ This function relies on mobile system settings, APP cache and storage permission
 				// ==================== 3. 无缓存 → 获取系统语言 ====================
 				const systemInfo = uni.getSystemInfoSync()
 				console.log(systemInfo,'0000')
-				const systemLanguage = systemInfo.language || 'zh' // 兜底中文
+				const systemLanguage = systemInfo.language || 'en' // 兜底英文
 
 				// 统一处理语言码：提取前缀（如 zh-CN → zh，en_US → en）
 				const langPrefix = systemLanguage.split(/[-_]/)[0].toLowerCase()
 
 				// ==================== 4. 映射成我们需要的格式（自动兜底） ====================
-				const finalLang = LANG_MAP[langPrefix] || 'zhCn'
+				const finalLang = LANG_MAP[langPrefix] || 'enUs' // 未命中系统语言 → 兜底英文
 
 				// 赋值并缓存
 				this.lang = finalLang
