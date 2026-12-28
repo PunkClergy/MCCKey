@@ -1,4 +1,6 @@
 <script>
+	import bleManager from '@/utils/BleKeyFun-utils-single.js'
+
 	export default {
 
 		// 全局数据（替代原 data，UniApp 推荐用 globalData）
@@ -100,12 +102,18 @@
 			if (fin3Url) {
 				this.globalData.fin3Url = fin3Url;
 			}
+
+			// 3. 初始化蓝牙：只挂开关监听；当前是网络控车模式，不开适配器也不做权限体检弹窗
+			// 等用户真的切到蓝牙模式，首页会再体检一次，没拿到权限才弹窗
+			bleManager.initBluetooth();
 		},
 
 		// UniApp 生命周期：应用显示（从前台进入/启动）
 		onShow(options) {
 			// 小程序启动，或从后台进入前台显示时执行
 			console.log('小程序显示', options);
+			// 从后台回来时重新对齐一次蓝牙状态（用户可能在系统设置里改过）
+			bleManager.initBluetooth();
 		},
 
 		// UniApp 生命周期：应用隐藏（进入后台）

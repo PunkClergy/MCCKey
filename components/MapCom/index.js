@@ -5,7 +5,6 @@ import {
   _getTargetMarkerSn,
   _buildControlRequestParams
 } from 'z-utility';
-const appUtil = require('../../utils/app-util.js');
 const {
   SHOW_TYPE
 } = require('../../utils/Inspect/constant')
@@ -907,7 +906,7 @@ Component({
 
       showLoading('获取到达车辆路线');
 
-      appUtil.byGet(requestPointLineUrl, requestParams, (response) => {
+      uni.request({ url: requestPointLineUrl, method: 'GET', data: requestParams, success: (response) => {
         hideLoading();
 
         if (response.statusCode !== 200 || !response.data || response.data.status !== 0 || !Array.isArray(response.data.result?.routes) || response.data.result.routes.length === 0) {
@@ -916,7 +915,7 @@ Component({
 
         const polylineData = response.data.result.routes[0].polyline;
         if (!Array.isArray(polylineData) || polylineData.length < 2) {
-          appUtil.showModal('路线数据无效', false, () => { });
+          uni.showModal({ title: '提示', content: '路线数据无效', showCancel: false });
           return;
         }
 
@@ -944,7 +943,7 @@ Component({
         this.setData({
           polyline: routeLines
         });
-      });
+      }, fail: () => hideLoading() });
     },
     // 归还车辆
     handleReturningVehicles() {

@@ -85,6 +85,12 @@
 				</view>
 			</view>
 		</view>
+
+		<!-- 切到蓝牙后、弹窗出来前的过渡遮罩：这段时间任何点击都不生效 -->
+		<view v-if="bleSwitching" class="switch-mask" @click.stop="noop" @touchmove.stop.prevent="noop"></view>
+
+		<!-- 蓝牙权限体检弹窗 -->
+		<ble-permission-modal ref="blePermissionModal" @switch-network="backToNetwork" />
 	</view>
 </template>
 
@@ -100,6 +106,7 @@
 		u_getControlCodeByMobile
 	} from '@/api';
 	import 'url-search-params-polyfill';
+	import blePermissionModal from '@/components/ble-permission-modal/ble-permission-modal.vue';
 
 	// 常量定义（提升可读性和可维护性）
 	const MODE_TYPES = {
@@ -113,9 +120,14 @@
 	};
 	const DEFAULT_CONTACT_PHONE = '400-090-5050';
 	const MAP_SCALE_DEFAULT = 16;
+	// 防暴力点击：同一个按钮 3 秒内只放行一次（开关锁、模式切换、重新检测等都走这个）
+	const CLICK_GUARD_MS = 3000;
 
 	export default {
 		name: "MapPage",
+		components: {
+			blePermissionModal
+		},
 		data() {
 			return {
 				// 常量挂载（模板可直接使用）
@@ -150,6 +162,12 @@
 				deviceType: '',
 				// 新增：实时网络状态
 				networkConnected: true,
+				// 切换蓝牙后到弹窗出来之前的遮罩开关：这段时间禁止任何点击
+				bleSwitching: false,
+				switchTimer: null,
+				// 各按钮最近一次点击时间，用于 3 秒防暴力点击
+				tapLog: {},
+				hintLog: {},
 				hasJumpedEmergency: false // 标记：是否已经跳过紧急页面
 			};
 		},
@@ -179,6 +197,8 @@
 		async onLoad(options) {
 			try {
 				this.initPageData()
+				// 默认是网络控车模式，先同步给蓝牙模块，避免冷启动弹权限体检窗
+				bleManager.setControlMode(this.currentMode)
 				this.deviceInfo = deviceDetector.getDeviceInfo();
 				// await this.InitgetCurrent();
 				this.options = options
@@ -201,6 +221,7 @@
 		},
 		onUnload() {
 			// 页面销毁时关闭网络监听，防止内存泄漏
+			clearTimeout(this.switchTimer);
 			this.stopNetworkListener();
 		},
 		methods: {
@@ -249,6 +270,7 @@
 			 * 拨打咨询电话
 			 */
 			makePhoneCall() {
+				if (!this.guardTap('consult')) return;
 				const phoneNumber = this.rentCompany?.contactstel || this.contactPhone;
 
 				if (!phoneNumber) {
@@ -802,15 +824,87 @@
 			 */
 			handleControl(mode) {
 				if (mode === this.currentMode) return;
+				// 每个模式按钮各自 3 秒防连点
+				if (!this.guardTap('mode-' + mode)) return;
 
 				this.currentMode = mode;
+				// 同步给蓝牙模块：网络模式下不弹权限体检窗
+				bleManager.setControlMode(mode);
 
 				if (mode === MODE_TYPES.NETWORK) {
 					this.$showToast('已经切换成网络控车模式');
 					bleManager.releaseBle();
-				} else if (mode === MODE_TYPES.BLUETOOTH) {
-					this.$showToast('已经切换成蓝牙控车模式');
+					return;
 				}
+
+				// 蓝牙模式：先立刻弹窗，弹窗出来之后才开始检测
+				this.$showToast('已经切换成蓝牙控车模式');
+
+				const modal = this.$refs.blePermissionModal;
+				// 弹窗渲染出来之前用遮罩挡住点击，避免这一瞬间再触发别的操作
+				this.lockScreen();
+				if (modal) {
+					// 组件内部负责：先占位出窗、再跑检测、结果回填
+					modal.detect();
+					this.$nextTick(() => this.unlockScreen());
+					return;
+				}
+
+				// 弹窗组件不在时兜底：至少把体检结果拿到
+				bleManager.checkPermissions({
+					quiet: true,
+					fast: true
+				}).then(() => this.unlockScreen()).catch((err) => {
+					console.error('权限体检失败:', err);
+					this.unlockScreen();
+				});
+			},
+
+			/** 弹窗上点关闭：放弃蓝牙，直接切回网络控车模式 */
+			backToNetwork() {
+				if (this.currentMode === MODE_TYPES.NETWORK) return;
+
+				this.currentMode = MODE_TYPES.NETWORK;
+				bleManager.setControlMode(MODE_TYPES.NETWORK);
+				bleManager.releaseBle();
+				this.$showToast('已经切换成网络控车模式');
+			},
+
+			/** 遮罩上锁：兜底 3 秒自动解，体检异常也不会把页面锁死 */
+			lockScreen() {
+				clearTimeout(this.switchTimer);
+				this.bleSwitching = true;
+				this.switchTimer = setTimeout(() => this.unlockScreen(), 3000);
+			},
+			unlockScreen() {
+				clearTimeout(this.switchTimer);
+				this.switchTimer = null;
+				this.bleSwitching = false;
+			},
+			/** 遮罩自己吞掉手势，不做任何事 */
+			noop() {},
+
+			/**
+			 * 防暴力点击：同一个按钮 3 秒内只放行一次，被拦下时给一句轻提示
+			 * @param {String} key 按钮标识
+			 * @returns {Boolean} true 放行，false 这次点击直接丢弃
+			 */
+			guardTap(key) {
+				const now = Date.now();
+				if (now - (this.tapLog[key] || 0) < CLICK_GUARD_MS) {
+					// 猛点时不刷屏：同一个按钮 1.5 秒内只提示一次
+					if (now - (this.hintLog[key] || 0) > 1500) {
+						this.hintLog[key] = now;
+						uni.showToast({
+							title: '操作太频繁，请稍后再试',
+							icon: 'none',
+							duration: 1500
+						});
+					}
+					return false;
+				}
+				this.tapLog[key] = now;
+				return true;
 			},
 
 			/**
@@ -818,6 +912,9 @@
 			 * @param {number} type 控制类型
 			 */
 			handleFooterBtn(type) {
+				// 开锁/关锁/寻车各自 3 秒防连点（蓝牙模式的确认框之前就要拦住）
+				if (!this.guardTap('ctrl-' + type)) return;
+
 				const networkBlue = uni.getStorageSync('carTempData')
 				const scene = uni.getStorageSync('scene')
 				if (!this.shareCode && !networkBlue?.idc) {
@@ -982,6 +1079,7 @@
 			 * 归还车辆
 			 */
 			handleReturningVehicles() {
+				if (!this.guardTap('return')) return;
 				if (!this.shareCode) {
 					this.$showToast('无可用车辆');
 					return;
@@ -995,6 +1093,7 @@
 			 * 查看车辆照片
 			 */
 			handleViewPhotos() {
+				if (!this.guardTap('photos')) return;
 				if (!this.shareCode) {
 					this.$showToast('无可用车辆');
 					return;
@@ -1039,9 +1138,11 @@
 
 			/**
 			 * 定位到当前位置
+			 * @param {Boolean} byUser 是否是用户点按钮触发；内部调用（如导航里先定位）不参与防连点
 			 * @returns {Promise} 定位结果
 			 */
-			handleCenterLocation() {
+			handleCenterLocation(byUser = true) {
+				if (byUser && !this.guardTap('locate')) return;
 				return new Promise((resolve, reject) => {
 					uni.getLocation({
 						type: 'gcj02',
@@ -1083,13 +1184,14 @@
 			 * 导航到车辆位置
 			 */
 			async handleRoutePlan() {
+				if (!this.guardTap('route')) return;
 				if (!this.shareCode) {
 					this.$showToast('无可用车辆');
 					return;
 				}
 
 				try {
-					await this.handleCenterLocation();
+					await this.handleCenterLocation(false);
 					const latitude = Number(this.current_latitude);
 					const longitude = Number(this.current_longitude);
 
@@ -1116,6 +1218,7 @@
 			 * 处理登录/个人中心跳转
 			 */
 			handleLogin() {
+				if (!this.guardTap('login')) return;
 				const navMethod = this.login_status ? 'navigateTo' : 'redirectTo';
 				const url = this.login_status ? '/pages/userCenter/index' : '/pages/login/index';
 
@@ -1151,6 +1254,17 @@
 </script>
 
 <style scoped>
+	/* 切蓝牙后到体检弹窗出现之间的点击拦截层：全屏透明，只挡手势 */
+	.switch-mask {
+		position: fixed;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 9000;
+		background: transparent;
+	}
+
 	/* 全局样式重置 */
 	page {
 		background-color: darkblue;

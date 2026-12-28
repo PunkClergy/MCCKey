@@ -44,13 +44,20 @@
 				</view>
 			</view>
 		</view>
+
+		<!-- 蓝牙权限体检弹窗 -->
+		<ble-permission-modal />
 	</view>
 </template>
 
 <script>
 	import bleManager from '@/utils/BleKeyFun-utils-single.js';
+	import blePermissionModal from '@/components/ble-permission-modal/ble-permission-modal.vue';
 
 	export default {
+		components: {
+			blePermissionModal
+		},
 		data() {
 			return {
 				sn: '',
